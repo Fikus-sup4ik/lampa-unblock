@@ -61,7 +61,8 @@ function rewritePlaylist(text, base, prefix) {
 }
 
 async function fromGitHub() {
-    const answer = await fetch(PLUGIN);
+    // Cloudflare довго тримає файл у кеші, тому адреса щохвилини інша
+    const answer = await fetch(`${PLUGIN}?t=${Math.floor(Date.now() / 60000)}`);
 
     return answer.ok ? answer.text() : '';
 }
