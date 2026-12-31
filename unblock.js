@@ -13,6 +13,8 @@
     window.lampa_unblock_ready = true;
 
     var ID = 'unblock';
+    var CLIP = 'https://fikus-sup4ik.github.io/lampa-newyear/clip.mp4';
+    var COLORS = { ok: '#4bd37b', none: '#ffc542', key: '#ff5b5b', bad: '#ff5b5b', off: '#8d8d8d' };
     var TIMEOUT = 7000;             // скільки чекати на сайт, перш ніж вважати його закритим
     var BLOCKED_LIFE = 43200000;    // через 12 годин перевіряємо, чи не відкрився
     var OPEN_LIFE = 600000;         // відкритий сайт не перевіряємо повторно 10 хвилин
@@ -23,6 +25,9 @@
     var blocked = {};               // адреса сайту: коли дізналися, що він закритий
     var opened = {};
     var checking = {};
+    var state = '';                 // ok, none (адреси немає), key, bad або off
+    var passed = 0;                 // скільки запитів пішло через проксі від запуску
+    var dot = null;
 
     try {
         blocked = JSON.parse(localStorage.getItem(ID + '_blocked') || '{}') || {};
@@ -57,8 +62,9 @@
         return { href: link.href, site: link.protocol + '//' + link.host, name: link.hostname.toLowerCase() };
     }
 
+    /** Адреса з налаштувань або та, яку вписав сам проксі, коли віддав плагін (див. worker.js) */
     function proxy() {
-        var address = String(setting('proxy', '') || '').replace(/\s+/g, '').replace(/\/+$/, '');
+        var address = String(setting('proxy', '') || window.lampa_unblock_proxy || '').replace(/\s+/g, '').replace(/\/+$/, '');
 
         if (!address) return '';
 
@@ -90,6 +96,8 @@
         if (!address || address.href.indexOf(base) === 0) return url;
         if (mode !== 'all' && !blocked[address.site] && !listed(address.name)) return url;
 
+        passed++;
+
         return base + address.href;
     }
 
@@ -106,6 +114,19 @@
         });
 
         return sites;
+    }
+
+    function siteName(site) {
+        var names = {};
+
+        // Каталог і постери можуть жити на одному сайті, тоді лишається перша назва
+        [['server', 'https://' + Lampa.Manifest.cub_domain + '/'], ['posters', Lampa.TMDB.image('')], ['catalog', Lampa.TMDB.api('')]].forEach(function (item) {
+            var address = parse(item[1]);
+
+            if (address) names[address.site] = t('site_' + item[0]);
+        });
+
+        return names[site] || site.replace(/^https?:\/\//, '');
     }
 
     /** Чи відповідає адреса взагалі. Відповідь прочитати не можна, але заблокований сайт не дасть жодної */
@@ -321,30 +342,42 @@
 
     function addWords() {
         var words = {
-            title: ['Обход блокировок', 'Обхід блокувань', 'Unblock'],
+title: ['Обход блокировок', 'Обхід блокувань', 'Unblock'],
             mode: ['Режим', 'Режим', 'Mode'],
-            mode_about: ['Авто: через прокси идут только сайты, которые закрыла сеть', 'Авто: через проксі йдуть лише сайти, які закрила мережа', 'Auto: only the sites your network blocks go through the proxy'],
+            mode_about: ['Авто: плагин сам открывает закрытые сайты через прокси, остальное идёт напрямую', 'Авто: плагін сам відкриває закриті сайти через проксі, решта йде напряму', 'Auto: blocked sites open through the proxy, everything else directly'],
             mode_auto: ['Авто', 'Авто', 'Auto'],
             mode_all: ['Всё через прокси', 'Усе через проксі', 'Everything through the proxy'],
             mode_off: ['Выключено', 'Вимкнено', 'Off'],
             proxy: ['Адрес прокси', 'Адреса проксі', 'Proxy address'],
-            proxy_about: ['Вместе с ключом, например name.workers.dev/key', 'Разом із ключем, наприклад name.workers.dev/key', 'Including the key, for example name.workers.dev/key'],
+            proxy_about: ['Пусто: берётся из адреса плагина. Свой пишите вместе с ключом: name.workers.dev/key', 'Порожньо: береться з адреси плагіна. Свій пишіть разом із ключем: name.workers.dev/key', 'Empty: taken from the plugin address. Enter your own with the key: name.workers.dev/key'],
             sites: ['Всегда через прокси', 'Завжди через проксі', 'Always through the proxy'],
             sites_about: ['Сайты через запятую, если авто их не заметило', 'Сайти через кому, якщо авто їх не помітило', 'Comma-separated sites that auto mode missed'],
-            check: ['Проверить', 'Перевірити', 'Check'],
-            check_about: ['Работает ли прокси и какие сайты закрыты', 'Чи працює проксі та які сайти закриті', 'Whether the proxy works and which sites are blocked'],
+            status: ['Состояние', 'Стан', 'Status'],
             wait: ['Проверяю…', 'Перевіряю…', 'Checking…'],
             found: ['закрыт сетью, теперь идёт через прокси. Откройте ещё раз', 'закрито мережею, тепер іде через проксі. Відкрийте ще раз', 'is blocked and now goes through the proxy. Open it again'],
             tmdb: ['Каталог закрыт сетью, включён встроенный прокси TMDB. Перезапустите Lampa', 'Каталог закрито мережею, увімкнено вбудований проксі TMDB. Перезапустіть Lampa', 'The catalogue is blocked, the built-in TMDB proxy is now on. Restart Lampa'],
-            state_open: ['открывается напрямую', 'відкривається напряму', 'opens directly'],
-            state_blocked: ['закрыт, идёт через прокси', 'закрито, йде через проксі', 'blocked, goes through the proxy'],
-            state_closed: ['закрыт, нужен прокси', 'закрито, потрібен проксі', 'blocked, a proxy is needed'],
-            state_dead: ['не отвечает даже через прокси', 'не відповідає навіть через проксі', 'no answer even through the proxy'],
-            state_unknown: ['проверить не удалось', 'перевірити не вдалося', 'could not check'],
-            proxy_ok: ['работает', 'працює', 'works'],
-            proxy_key: ['отвечает, но ключ неверный', 'відповідає, але ключ неправильний', 'answers, but the key is wrong'],
-            proxy_bad: ['не отвечает', 'не відповідає', 'does not answer'],
-            proxy_none: ['адрес не указан', 'адресу не вказано', 'no address set']
+            is_ok: ['Работает', 'Працює', 'Working'],
+            is_none: ['Не настроено', 'Не налаштовано', 'Not set up'],
+            is_key: ['Не работает: неверный ключ', 'Не працює: неправильний ключ', 'Not working: wrong key'],
+            is_bad: ['Не работает: прокси не отвечает', 'Не працює: проксі не відповідає', 'Not working: the proxy does not answer'],
+            is_off: ['Выключено', 'Вимкнено', 'Off'],
+            do_ok: ['Закрытые сайты откроются через прокси', 'Закриті сайти відкриються через проксі', 'Blocked sites open through the proxy'],
+            do_none: ['Впишите адрес прокси в настройках плагина', 'Впишіть адресу проксі в налаштуваннях плагіна', 'Enter the proxy address in the plugin settings'],
+            do_key: ['Проверьте адрес прокси: в конце должен быть ваш ключ', 'Перевірте адресу проксі: наприкінці має бути ваш ключ', 'Check the proxy address: it must end with your key'],
+            do_bad: ['Проверьте интернет и адрес прокси', 'Перевірте інтернет і адресу проксі', 'Check the internet connection and the proxy address'],
+            do_off: ['Включите режим «Авто» в настройках плагина', 'Увімкніть режим «Авто» в налаштуваннях плагіна', 'Turn on Auto mode in the plugin settings'],
+            clip: ['Включить проверочное видео', 'Увімкнути перевірочне відео', 'Play a test video'],
+            clip_about: ['Идёт через прокси. Видно видео, значит всё работает', 'Іде через проксі. Видно відео, отже все працює', 'Goes through the proxy. If you see it, everything works'],
+            passed: ['Прошло через прокси', 'Пройшло через проксі', 'Sent through the proxy'],
+            passed_about: ['запросов с запуска Lampa', 'запитів від запуску Lampa', 'requests since Lampa started'],
+            site_catalog: ['Каталог фильмов', 'Каталог фільмів', 'Movie catalogue'],
+            site_posters: ['Постеры', 'Постери', 'Posters'],
+            site_server: ['Сервер Lampa', 'Сервер Lampa', 'Lampa server'],
+            state_open: ['Открыт, прокси не нужен', 'Відкрито, проксі не потрібен', 'Open, no proxy needed'],
+            state_blocked: ['Закрыт сетью, открывается через прокси', 'Закрито мережею, відкривається через проксі', 'Blocked, opens through the proxy'],
+            state_closed: ['Не открывается, нужен прокси', 'Не відкривається, потрібен проксі', 'Does not open, a proxy is needed'],
+            state_dead: ['Не отвечает даже через прокси', 'Не відповідає навіть через проксі', 'No answer even through the proxy'],
+            state_unknown: ['Проверить не удалось', 'Перевірити не вдалося', 'Could not check']
         };
         var add = {};
 
@@ -356,6 +389,7 @@
     function checkProxy(done) {
         var base = proxy();
 
+        if (setting('mode', 'auto') === 'off') return done('off');
         if (!base) return done('none');
         if (!nativeFetch) return done('bad');
 
@@ -371,7 +405,18 @@
         });
     }
 
+    /** Оновлює значок угорі та рядок у налаштуваннях */
+    function refresh(done) {
+        checkProxy(function (result) {
+            state = result;
+            if (dot) dot.style.background = COLORS[state];
+            if (done) done();
+        });
+    }
+
+    /** Вікно стану: одразу видно, працює чи ні, і що робити, якщо ні */
     function report() {
+        var before = Lampa.Controller.enabled().name;
         var sites = mainSites();
         var states = {};
         var left;
@@ -381,33 +426,54 @@
         left = sites.length + 1;
         Lampa.Noty.show(t('wait'));
 
+        function back() {
+            Lampa.Controller.toggle(before);
+        }
+
         function ready() {
             if (--left) return;
 
-            var items = [{ title: t('proxy'), subtitle: t('proxy_' + states.proxy) }];
+            var items = [{ title: '<span style="color:' + COLORS[state] + '">●</span> ' + t('is_' + state), subtitle: t('do_' + state) }];
+
+            if (state === 'ok') items.push({ title: t('clip'), subtitle: t('clip_about'), clip: true });
 
             sites.forEach(function (site) {
-                items.push({ title: site.replace(/^https?:\/\//, ''), subtitle: t('state_' + states[site]) });
+                items.push({ title: siteName(site), subtitle: t('state_' + states[site]) });
             });
 
-            var back = function () {
-                Lampa.Controller.toggle('settings_component');
-            };
+            items.push({ title: t('passed') + ': ' + passed, subtitle: t('passed_about') });
 
-            Lampa.Select.show({ title: t('title'), items: items, onSelect: back, onBack: back });
+            Lampa.Select.show({
+                title: t('title'),
+                items: items,
+                onSelect: function (item) {
+                    back();
+                    if (item.clip) Lampa.Player.play({ url: proxy() + CLIP, title: t('title') });
+                },
+                onBack: back
+            });
         }
 
-        checkProxy(function (state) {
-            states.proxy = state;
-            ready();
-        });
+        refresh(ready);
 
         sites.forEach(function (site) {
-            check(site, function (state) {
-                states[site] = state;
+            check(site, function (result) {
+                states[site] = result;
                 ready();
             });
         });
+    }
+
+    /** Щит угорі: зелена крапка — працює, жовта — не налаштовано, червона — не працює, сіра — вимкнено */
+    function addIcon() {
+        var icon = Lampa.Head.addIcon(ICON, report);
+
+        dot = document.createElement('div');
+        dot.style.cssText = 'position:absolute;right:0;bottom:0;width:.6em;height:.6em;border-radius:50%;background:' + COLORS.off;
+        icon.css('position', 'relative').append(dot);
+
+        refresh();
+        setInterval(refresh, 600000);
     }
 
     function addSettings() {
@@ -415,8 +481,23 @@
 
         Lampa.SettingsApi.addParam({
             component: ID,
+            param: { name: ID + '_status', type: 'button' },
+            field: { name: t('status'), description: t('wait') },
+            onRender: function (item) {
+                refresh(function () {
+                    item.find('.settings-param__name').html(t('status') + ': <span style="color:' + COLORS[state] + '">' + t('is_' + state) + '</span>');
+                    item.find('.settings-param__descr').text(t('do_' + state));
+                });
+            },
+            onChange: report
+        });
+        Lampa.SettingsApi.addParam({
+            component: ID,
             param: { name: ID + '_mode', type: 'select', values: { auto: t('mode_auto'), all: t('mode_all'), off: t('mode_off') }, 'default': 'auto' },
-            field: { name: t('mode'), description: t('mode_about') }
+            field: { name: t('mode'), description: t('mode_about') },
+            onChange: function () {
+                refresh();
+            }
         });
         Lampa.SettingsApi.addParam({
             component: ID,
@@ -424,6 +505,9 @@
             field: { name: t('proxy'), description: t('proxy_about') },
             onChange: function () {
                 opened = {};
+                refresh(function () {
+                    Lampa.Noty.show(t('is_' + state) + '. ' + t('do_' + state));
+                });
                 watchKnown();
             }
         });
@@ -431,12 +515,6 @@
             component: ID,
             param: { name: ID + '_sites', type: 'input', values: '', 'default': '', placeholder: 'site.com, site.org' },
             field: { name: t('sites'), description: t('sites_about') }
-        });
-        Lampa.SettingsApi.addParam({
-            component: ID,
-            param: { name: ID + '_check', type: 'button' },
-            field: { name: t('check'), description: t('check_about') },
-            onChange: report
         });
     }
 
@@ -476,6 +554,7 @@
 
     function init() {
         addSettings();
+        addIcon();
         hookPlayer();
         watchKnown();
     }

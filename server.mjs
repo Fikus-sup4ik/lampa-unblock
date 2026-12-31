@@ -63,7 +63,7 @@ async function route(request) {
         });
     }
 
-    if (request.method === 'OPTIONS' || pathname.startsWith(`/${KEY}`)) return handle(request, KEY);
+    if (request.method === 'OPTIONS' || pathname.startsWith(`/${KEY}`)) return handle(request, KEY, () => readFile(new URL('unblock.js', import.meta.url), 'utf8'));
     if (request.method !== 'GET') return new Response('GET only', { status: 405 });
 
     return lampa(request);
@@ -108,7 +108,6 @@ server.listen(PORT, LAN ? '0.0.0.0' : '127.0.0.1', () => {
         if (address.family !== 'IPv4' || address.internal) continue;
 
         console.log(`\nДля телевізора й телефона (${address.address}):`);
-        console.log(`  плагін: http://${address.address}:${PORT}/unblock.js`);
-        console.log(`  проксі: http://${address.address}:${PORT}/${KEY}`);
+        console.log(`  http://${address.address}:${PORT}/${KEY}/unblock.js`);
     }
 });

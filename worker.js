@@ -2,6 +2,7 @@
  * Особистий проксі для плагіна «Обхід блокувань». Працює на Cloudflare Workers і в server.mjs.
  *
  *   https://адреса/КЛЮЧ/                          перевірка, що проксі живий
+ *   https://адреса/КЛЮЧ/unblock.js                плагін, у якому адресу проксі вже вписано
  *   https://адреса/КЛЮЧ/https://site.com/file     той самий файл, але через проксі
  *
  * Без ключа проксі не відповідає, інакше ним користувався б хто завгодно.
@@ -9,6 +10,8 @@
 
 // Впишіть свій ключ: латинські літери й цифри, від 6 символів
 const KEY = '';
+
+const PLUGIN = 'https://fikus-sup4ik.github.io/lampa-unblock/unblock.js';
 
 const DROP_REQUEST = /^(host|origin|referer|cookie|connection|accept-encoding|content-length|cf-.*|x-forwarded-.*|x-real-ip|sec-.*|true-client-ip|cdn-loop)$/i;
 const DROP_RESPONSE = /^(set-cookie|content-security-policy.*|x-frame-options|strict-transport-security|access-control-.*|cross-origin-.*|connection|keep-alive|transfer-encoding|alt-svc|clear-site-data|report-to|nel)$/i;
@@ -57,7 +60,13 @@ function rewritePlaylist(text, base, prefix) {
     }).join('\n');
 }
 
-export async function handle(request, key) {
+async function fromGitHub() {
+    const answer = await fetch(PLUGIN);
+
+    return answer.ok ? answer.text() : '';
+}
+
+export async function handle(request, key, loadPlugin = fromGitHub) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
     if (!key || key.length < 6) return fail(request, 500, 'KEY is not set');
 
@@ -69,6 +78,16 @@ export async function handle(request, key) {
     const rest = here.pathname.slice(start.length);
 
     if (!rest) return Response.json({ ok: true, country: request.cf?.country ?? '' }, { headers: { ...cors(request), 'cache-control': 'no-store' } });
+
+    if (rest === 'unblock.js') {
+        const plugin = await loadPlugin();
+
+        if (!plugin) return fail(request, 502, 'Plugin is not available');
+
+        return new Response(`window.lampa_unblock_proxy = ${JSON.stringify(here.origin + `/${key}`)};\n${plugin}`, {
+            headers: { ...cors(request), 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' },
+        });
+    }
 
     let target;
 
